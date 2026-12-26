@@ -1,0 +1,18 @@
+{
+  "name": "qr-bank-details-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Telegram bot that reads data encoded in payment QR images",
+  "main": "bot.js",
+  "scripts": {
+    "start": "node bot.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "jimp": "^0.22.12",
+    "node-telegram-bot-api": "^0.66.0",
+    "qrcode-reader": "^1.0.4"
+  }
+}
