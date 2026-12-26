@@ -1,39 +1,46 @@
+
 const { Telegraf, Markup } = require('telegraf');
 const express = require('express');
 const QRCode = require('qrcode');
 const fs = require('fs');
 
-// ====== SETTINGS (Render Environment Variables se bhi badal sakte hain) ======
+// ================= SETTINGS =================
+
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const ADMIN_ID = Number(process.env.ADMIN_ID || '8792043395');
-const UPI_ID = process.env.UPI_ID || 'mrfactfree-5@okaxis';
-const UPI_NAME = process.env.UPI_NAME || 'Sany Khan';
-const SUPPORT_ID = '@Aaizensasukemm';
-// Optional: apni PhonePe/GPay QR photo ka direct link dalna ho to yahan set karein
-// Khali chhodne par bot UPI_ID se automatic scannable QR bana dega
-const CUSTOM_QR_URL = process.env.CUSTOM_QR_URL || 'https://ibb.co/zWXGMKYY'; 
 
-const MIN_DEPOSIT = 500;
-const SEARCH_COST = 5;
+const UPI_ID = '9395257818@okbizaxis';
+const UPI_NAME = 'Sany Khan';
+const SUPPORT_ID = '@zenwineeyy';
 
-// Authorized / consent-based KYC API details
+const SEARCH_COST = 1;
+
+const PACKAGES = {
+  500: 4,
+  1000: 10,
+  2000: 20
+};
+
 const KYC_API_URL = process.env.KYC_API_URL || '';
 const KYC_API_KEY = process.env.KYC_API_KEY || '';
 
 if (!BOT_TOKEN) {
-  console.error('BOT_TOKEN missing hai! Render Environment Variables mein BOT_TOKEN add karein.');
+  console.error('BOT_TOKEN missing!');
   process.exit(1);
 }
 
 const bot = new Telegraf(BOT_TOKEN);
 
-// Simple JSON database
+// ================= DATABASE =================
+
 const DB_FILE = './db.json';
+
 let db = fs.existsSync(DB_FILE)
   ? JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
   : { users: {}, payments: {} };
 
-if (!db.users) db = { users: db, payments: {} };
+if (!db.users) db.users = {};
+if (!db.payments) db.payments = {};
 
 function saveDB() {
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
@@ -42,94 +49,76 @@ function saveDB() {
 function getUser(id) {
   if (!db.users[id]) {
     db.users[id] = {
-      balance: 0,
-      unlocked: false,
-      step: null, // null | 'aadhaar' | 'utr'
-      pendingAmount: 0,
+      balance: 1,
+      freeCreditGiven: true,
+      step: null,
+      pendingAmount: 0
     };
     saveDB();
   }
+
   return db.users[id];
 }
 
-// Authorized API se PAN fetch karne ka function
-async function fetchPanFromAadhaar(aadhaar) {
-  if (!KYC_API_URL || !KYC_API_KEY) return null;
+// ================= MAIN MENU =================
 
-  try {
-    const res = await fetch(KYC_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${KYC_API_KEY}`,
-      },
-      body: JSON.stringify({ aadhaar_number: aadhaar }),
-    });
-
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data?.pan || data?.data?.pan_number || null;
-  } catch (err) {
-    console.error('API Error:', err.message);
-    return null;
-  }
-}
-
-// Main Menu Keyboard
 const mainMenu = Markup.keyboard([
-  ['Search PAN (₹5)', 'My Balance'],
-  ['Deposit (Min ₹500)', 'Help'],
+  ['Search (1 Credit)', 'My Credits'],
+  ['Deposit', 'QR to Bank Details'],
+  ['Help & Support']
 ]).resize();
 
-// /start
+// ================= START =================
+
 bot.start((ctx) => {
   const user = getUser(ctx.from.id);
+
   user.step = null;
   saveDB();
 
   ctx.reply(
-    `Welcome to *Aadhaar to PAN* Bot!\n\n` +
-      `Service activate karne ke liye minimum *₹${MIN_DEPOSIT}* QR/UPI se deposit karein.\n` +
-      `Payment verify hone ke baad hi service unlock hogi.\n\n` +
-      `Per Search: *₹${SEARCH_COST}* (Result na aaye to *₹${SEARCH_COST} auto-refund*)\n` +
-      `Balance: *₹${user.balance}*\n` +
-      `Status: *${user.unlocked ? 'Active' : 'Locked'}*`,
-    { parse_mode: 'Markdown', ...mainMenu }
+    `WELCOME!\n\n` +
+    `Welcome Bonus: 1 Credit\n` +
+    `Search Cost: 1 Credit\n\n` +
+    `Your Balance: ${user.balance} Credits\n\n` +
+    `UPI ID: ${UPI_ID}\n` +
+    `UPI Name: ${UPI_NAME}\n\n` +
+    `Support: ${SUPPORT_ID}`,
+    mainMenu
   );
 });
 
-// My Balance
-bot.hears('My Balance', (ctx) => {
+// ================= BALANCE =================
+
+bot.hears('My Credits', (ctx) => {
   const user = getUser(ctx.from.id);
+
   ctx.reply(
-    `Balance: *₹${user.balance}*\n` +
-      `Status: *${user.unlocked ? 'Active' : 'Locked'}*\n` +
-      `User ID: \`${ctx.from.id}\``,
-    { parse_mode: 'Markdown' }
+    `YOUR BALANCE\n\n` +
+    `Credits: ${user.balance}\n` +
+    `Search Cost: 1 Credit`
   );
 });
 
-// Deposit button -> Amount options
-bot.hears('Deposit (Min ₹500)', (ctx) => {
+// ================= DEPOSIT =================
+
+bot.hears('Deposit', (ctx) => {
   ctx.reply(
-    `Kitna deposit karna hai? (Minimum *₹${MIN_DEPOSIT}*)`,
-    {
-      parse_mode: 'Markdown',
-      ...Markup.inlineKeyboard([
-        [
-          Markup.button.callback('₹500', 'pay_500'),
-          Markup.button.callback('₹1000', 'pay_1000'),
-          Markup.button.callback('₹2000', 'pay_2000'),
-        ],
-      ]),
-    }
+    'SELECT YOUR PACKAGE',
+    Markup.inlineKeyboard([
+      [Markup.button.callback('₹500 - 4 Credits', 'pay_500')],
+      [Markup.button.callback('₹1000 - 10 Credits', 'pay_1000')],
+      [Markup.button.callback('₹2000 - 20 Credits', 'pay_2000')]
+    ])
   );
 });
 
-// QR Code generate & send
-bot.action(/^pay_(\d+)$/, async (ctx) => {
+// ================= PAYMENT QR =================
+
+bot.action(/^pay_(500|1000|2000)$/, async (ctx) => {
   const amount = Number(ctx.match[1]);
   const user = getUser(ctx.from.id);
+
   user.pendingAmount = amount;
   user.step = null;
   saveDB();
@@ -139,92 +128,107 @@ bot.action(/^pay_(\d+)$/, async (ctx) => {
   const upiLink =
     `upi://pay?pa=${encodeURIComponent(UPI_ID)}` +
     `&pn=${encodeURIComponent(UPI_NAME)}` +
-    `&am=${amount}&cu=INR&tn=${encodeURIComponent('Aadhaar to PAN Wallet ' + ctx.from.id)}`;
+    `&am=${amount}&cu=INR` +
+    `&tn=${encodeURIComponent('Bot deposit ' + ctx.from.id)}`;
 
-  const caption =
-    `*UPI / QR Payment — ₹${amount}*\n\n` +
-    `Name: *${UPI_NAME}*\n` +
-    `UPI ID: \`${UPI_ID}\`\n\n` +
-    `1. Is QR ko scan karke *₹${amount}* pay karein.\n` +
-    `2. Payment complete hone ke baad neeche *"I Have Paid"* button dabayein.\n\n` +
-    `_Payment verify hone ke baad hi aapka account activate hoga._`;
+  const qrBuffer = await QRCode.toBuffer(upiLink, {
+    width: 450,
+    margin: 2
+  });
 
-  const buttons = Markup.inlineKeyboard([
-    [Markup.button.callback('I Have Paid (Submit UTR)', 'submit_utr')],
-  ]);
-
-  if (CUSTOM_QR_URL) {
-    await ctx.replyWithPhoto(CUSTOM_QR_URL, {
-      caption,
-      parse_mode: 'Markdown',
-      ...buttons,
-    });
-  } else {
-    const qrBuffer = await QRCode.toBuffer(upiLink, { width: 420, margin: 2 });
-    await ctx.replyWithPhoto(
-      { source: qrBuffer },
-      { caption, parse_mode: 'Markdown', ...buttons }
-    );
-  }
+  await ctx.replyWithPhoto(
+    { source: qrBuffer },
+    {
+      caption:
+        `UPI PAYMENT DETAILS\n\n` +
+        `Amount: ₹${amount}\n` +
+        `Credits: ${PACKAGES[amount]}\n\n` +
+        `UPI ID: ${UPI_ID}\n` +
+        `Name: ${UPI_NAME}\n\n` +
+        `1. QR scan karke payment karein.\n` +
+        `2. Payment ke baad I Have Paid dabayein.\n` +
+        `3. UTR submit karein.\n\n` +
+        `Admin payment verify karega.`,
+      ...Markup.inlineKeyboard([
+        [Markup.button.callback('I Have Paid', 'submit_utr')]
+      ])
+    }
+  );
 });
 
-// "I Have Paid" button click -> ask UTR
+// ================= SUBMIT UTR =================
+
 bot.action('submit_utr', async (ctx) => {
   const user = getUser(ctx.from.id);
+
   await ctx.answerCbQuery();
 
-  if (!user.pendingAmount || user.pendingAmount < MIN_DEPOSIT) {
-    return ctx.reply(`Pehle Deposit button se amount select karein (Min ₹${MIN_DEPOSIT}).`);
+  if (!PACKAGES[user.pendingAmount]) {
+    return ctx.reply('Please select a deposit package first.');
   }
 
   user.step = 'utr';
   saveDB();
+
   ctx.reply(
-    `Apne *₹${user.pendingAmount}* payment ka *12-digit UTR / Transaction ID* bhejein:`,
-    { parse_mode: 'Markdown' }
+    `₹${user.pendingAmount} payment ka UTR / Transaction ID bhejein.`
   );
 });
 
-// Admin Approve button
+// ================= ADMIN APPROVE =================
+
 bot.action(/^approve_(.+)$/, async (ctx) => {
   if (ctx.from.id !== ADMIN_ID) {
-    return ctx.answerCbQuery('Only admin can approve!', { show_alert: true });
+    return ctx.answerCbQuery('Only admin can approve!', {
+      show_alert: true
+    });
   }
 
-  const payId = ctx.match[1];
-  const payment = db.payments[payId];
+  const payment = db.payments[ctx.match[1]];
+
   if (!payment || payment.status !== 'pending') {
     return ctx.answerCbQuery('Already processed!');
   }
 
   payment.status = 'approved';
-  const targetUser = getUser(payment.userId);
-  targetUser.balance += payment.amount;
-  targetUser.unlocked = true;
-  targetUser.pendingAmount = 0;
+
+  const target = getUser(payment.userId);
+  const credits = PACKAGES[payment.amount];
+
+  target.balance += credits;
+  target.pendingAmount = 0;
+
   saveDB();
 
   await ctx.answerCbQuery('Approved!');
+
   await ctx.editMessageText(
-    `APPROVED — User \`${payment.userId}\` | ₹${payment.amount} | UTR: \`${payment.utr}\``,
-    { parse_mode: 'Markdown' }
+    `PAYMENT APPROVED\n\n` +
+    `User: ${payment.userId}\n` +
+    `Amount: ₹${payment.amount}\n` +
+    `Credits: ${credits}\n` +
+    `UTR: ${payment.utr}`
   );
 
   await bot.telegram.sendMessage(
     payment.userId,
-    `Payment verified! *₹${payment.amount}* add ho gaya hai.\nAapki service ab *Active* hai! Total Balance: *₹${targetUser.balance}*`,
-    { parse_mode: 'Markdown' }
+    `PAYMENT SUCCESSFUL!\n\n` +
+    `${credits} Credits added.\n` +
+    `New Balance: ${target.balance}`
   );
 });
 
-// Admin Reject button
+// ================= ADMIN REJECT =================
+
 bot.action(/^reject_(.+)$/, async (ctx) => {
   if (ctx.from.id !== ADMIN_ID) {
-    return ctx.answerCbQuery('Only admin can reject!', { show_alert: true });
+    return ctx.answerCbQuery('Only admin can reject!', {
+      show_alert: true
+    });
   }
 
-  const payId = ctx.match[1];
-  const payment = db.payments[payId];
+  const payment = db.payments[ctx.match[1]];
+
   if (!payment || payment.status !== 'pending') {
     return ctx.answerCbQuery('Already processed!');
   }
@@ -233,120 +237,229 @@ bot.action(/^reject_(.+)$/, async (ctx) => {
   saveDB();
 
   await ctx.answerCbQuery('Rejected!');
+
   await ctx.editMessageText(
-    `REJECTED — User \`${payment.userId}\` | ₹${payment.amount} | UTR: \`${payment.utr}\``,
-    { parse_mode: 'Markdown' }
+    `PAYMENT REJECTED\n\n` +
+    `User: ${payment.userId}\n` +
+    `Amount: ₹${payment.amount}\n` +
+    `UTR: ${payment.utr}`
   );
 
   await bot.telegram.sendMessage(
     payment.userId,
-    `Aapki ₹${payment.amount} payment (UTR: \`${payment.utr}\`) verify nahi ho payi.\nSahi UTR ke saath dubara try karein ya admin se contact karein.`,
-    { parse_mode: 'Markdown' }
+    `Payment verify nahi ho payi.\nSupport: ${SUPPORT_ID}`
   );
 });
 
-// Search PAN button
-bot.hears('Search PAN (₹5)', (ctx) => {
-  const user = getUser(ctx.from.id);
+// ================= SEARCH =================
 
-  if (!user.unlocked) {
-    return ctx.reply(
-      `Service abhi *Locked* hai.\nPehle *Deposit (Min ₹${MIN_DEPOSIT})* karke payment verify karwayein.`,
-      { parse_mode: 'Markdown' }
-    );
-  }
+bot.hears('Search (1 Credit)', (ctx) => {
+  const user = getUser(ctx.from.id);
 
   if (user.balance < SEARCH_COST) {
     return ctx.reply(
-      `Balance kam hai (₹${user.balance}). Kam se kam ₹${SEARCH_COST} chahiye.`
+      'Insufficient credits!\nPlease deposit credits first.'
     );
   }
 
   user.step = 'aadhaar';
   saveDB();
-  ctx.reply('Apna *12-digit Aadhaar Number* bhejein (bina space ke):', {
-    parse_mode: 'Markdown',
-  });
-});
 
-// Help
-bot.hears('Help', (ctx) => {
   ctx.reply(
-    `1. Minimum ₹${MIN_DEPOSIT} QR/UPI se deposit karein.\n` +
-      `2. Payment verify hone ke baad hi service active hogi.\n` +
-      `3. Per search ₹${SEARCH_COST} katega.\n` +
-      `4. Result na aane par ₹${SEARCH_COST} turant refund hoga.`
+    'Authorized lookup ke liye apna input bhejein.'
   );
 });
 
-// Handle UTR & Aadhaar text input
+// ================= AUTHORIZED API =================
+
+async function fetchAuthorizedResult(input) {
+  if (!KYC_API_URL || !KYC_API_KEY) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(KYC_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${KYC_API_KEY}`
+      },
+      body: JSON.stringify({
+        input,
+        consent: true
+      })
+    });
+
+    if (!response.ok) return null;
+
+    return await response.json();
+
+  } catch (error) {
+    console.error('API Error:', error.message);
+    return null;
+  }
+}
+
+// ================= QR TO BANK DETAILS =================
+
+bot.hears('QR to Bank Details', (ctx) => {
+  const user = getUser(ctx.from.id);
+
+  user.step = 'qr';
+  saveDB();
+
+  ctx.reply(
+    'Apna UPI QR image bhejein.\n' +
+    'Main QR mein encoded UPI ID, payee name aur amount read karne ke liye scanner integration use kar sakta hoon.\n' +
+    'Private bank account details retrieve nahi hongi.'
+  );
+});
+
+// ================= HELP =================
+
+bot.hears('Help & Support', (ctx) => {
+  ctx.reply(
+    `HELP & SUPPORT\n\n` +
+    `New User: 1 Free Credit\n` +
+    `₹500: 4 Credits\n` +
+    `₹1000: 10 Credits\n` +
+    `₹2000: 20 Credits\n\n` +
+    `Per Search: 1 Credit\n` +
+    `Failed Search: Automatic Refund\n\n` +
+    `UPI ID: ${UPI_ID}\n` +
+    `UPI Name: ${UPI_NAME}\n` +
+    `Support: ${SUPPORT_ID}`
+  );
+});
+
+// ================= TEXT HANDLER =================
+
 bot.on('text', async (ctx) => {
   const user = getUser(ctx.from.id);
-  const text = ctx.message.text.trim();
+  const message = ctx.message.text.trim();
 
-  // Case 1: User UTR bhej raha hai
+  // UTR submission
+
   if (user.step === 'utr') {
-    if (text.length < 6) {
-      return ctx.reply('Sahi UTR / Transaction ID bhejein.');
+
+    if (!/^[A-Za-z0-9]{6,30}$/.test(message)) {
+      return ctx.reply('Valid transaction reference ID bhejein.');
+    }
+
+    const amount = user.pendingAmount;
+
+    if (!PACKAGES[amount]) {
+      user.step = null;
+      saveDB();
+      return ctx.reply('Invalid deposit package. Try again.');
     }
 
     const payId = `${ctx.from.id}_${Date.now()}`;
-    const amount = user.pendingAmount;
+
     db.payments[payId] = {
       userId: String(ctx.from.id),
-      name: ctx.from.first_name || 'User',
       amount,
-      utr: text,
-      status: 'pending',
+      utr: message,
+      status: 'pending'
     };
+
     user.step = null;
     saveDB();
 
     await ctx.reply(
-      `UTR mil gaya! *₹${amount}* ki payment check ki ja rahi hai.\nApprove hote hi aapka bot active ho jayega.`,
-      { parse_mode: 'Markdown' }
+      'UTR received!\nAdmin payment verify karega.'
     );
 
-    if (ADMIN_ID) {
-      await bot.telegram.sendMessage(
-        ADMIN_ID,
-        `*New UPI Payment Request*\nUser: ${ctx.from.first_name} (\`${ctx.from.id}\`)\nAmount: *₹${amount}*\nUTR: \`${text}\`\n\nApne UPI app mein check karke button dabayein:`,
-        {
-          parse_mode: 'Markdown',
-          ...Markup.inlineKeyboard([
-            [
-              Markup.button.callback('Approve', `approve_${payId}`),
-              Markup.button.callback('Reject', `reject_${payId}`),
-            ],
-          ]),
-        }
-      );
-    }
+    await bot.telegram.sendMessage(
+      ADMIN_ID,
+      `NEW PAYMENT REQUEST\n\n` +
+      `User: ${ctx.from.id}\n` +
+      `Amount: ₹${amount}\n` +
+      `Credits: ${PACKAGES[amount]}\n` +
+      `UTR: ${message}`,
+      Markup.inlineKeyboard([
+        [
+          Markup.button.callback('Approve', `approve_${payId}`),
+          Markup.button.callback('Reject', `reject_${payId}`)
+        ]
+      ])
+    );
+
     return;
   }
 
-  // Case 2: User Aadhaar number bhej raha hai
+  // Authorized lookup
+
   if (user.step === 'aadhaar') {
-    if (!/^\d{12}$/.test(text)) {
-      return ctx.reply('Galat Aadhaar number! Sirf 12 digits bina space ke bhejein.');
-    }
 
     user.step = null;
 
     if (user.balance < SEARCH_COST) {
       saveDB();
-      return ctx.reply('Insufficient balance.');
+      return ctx.reply('Insufficient credits.');
     }
 
     user.balance -= SEARCH_COST;
     saveDB();
 
-    await ctx.reply('Search chal raha hai, wait karein...');
+    await ctx.reply('Processing...');
 
-    const pan = await fetchPanFromAadhaar(text);
+    const result = await fetchAuthorizedResult(message);
 
-    if (!pan) {
+    if (!result) {
       user.balance += SEARCH_COST;
+      saveDB();
+
+      return ctx.reply(
+        `No verified result.\n` +
+        `1 Credit refunded.\n` +
+        `Balance: ${user.balance}`
+      );
+    }
+
+    return ctx.reply(
+      'Authorized API response received. Configure the API response mapping before displaying any personal data.'
+    );
+  }
+});
+
+// ================= PHOTO HANDLER =================
+
+bot.on('photo', async (ctx) => {
+  const user = getUser(ctx.from.id);
+
+  if (user.step !== 'qr') return;
+
+  user.step = null;
+  saveDB();
+
+  ctx.reply(
+    'QR image received. A QR decoding library and safe UPI field parser are still required to extract its encoded details.'
+  );
+});
+
+// ================= RENDER SERVER =================
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.get('/', (req, res) => {
+  res.send('Telegram Bot is running successfully!');
+});
+
+app.listen(PORT, () => {
+  console.log(`Server started on port ${PORT}`);
+});
+
+// ================= BOT LAUNCH =================
+
+bot.launch()
+  .then(() => console.log('Bot is live!'))
+  .catch((error) => console.error('Bot launch error:', error));
+
+process.once('SIGINT', () => bot.stop('SIGINT'));
+process.once('SIGTERM', () => bot.stop('SIGTERM'));
++= SEARCH_COST;
       saveDB();
       return ctx.reply(
         `Result nahi mila! *₹${SEARCH_COST} auto-refund* kar diya gaya.\nBalance: *₹${user.balance}*`,
